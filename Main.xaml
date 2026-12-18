@@ -1,0 +1,267 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="猫爪连点 · Bongo Cat" Width="388" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        Background="#FAFAF8" FontFamily="Microsoft YaHei UI, Microsoft YaHei"
+        Foreground="#222B40" FontSize="14" TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources>
+    <Style x:Key="ToolButton" TargetType="Button">
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#222B40"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Name="Plate" Background="{TemplateBinding Background}" CornerRadius="7">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Plate" Property="Background" Value="#EAECEB"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Plate" Property="Background" Value="#DBDFE4"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Plate" Property="Opacity" Value="0.23"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Label" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#3D4658"/>
+      <Setter Property="FontWeight" Value="DemiBold"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Margin" Value="1,0,0,8"/>
+    </Style>
+    <Style x:Key="Field" TargetType="Border">
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#DADDE3"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style x:Key="Keys" TargetType="ComboBox">
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Foreground" Value="#222B40"/>
+      <Setter Property="FontFamily" Value="Segoe UI Semibold"/>
+      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ComboBoxItem">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                  <Border Name="Opt" Background="Transparent" Padding="10,5" CornerRadius="6">
+                    <ContentPresenter/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="Opt" Property="Background" Value="#FFF0C8"/>
+                    </Trigger>
+                    <Trigger Property="IsHighlighted" Value="True">
+                      <Setter TargetName="Opt" Property="Background" Value="#FFDB84"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <Border Name="Frame" Style="{StaticResource Field}"/>
+              <ContentPresenter Margin="15,0,36,1" VerticalAlignment="Center" IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"/>
+              <Path Data="M0 0 L5 5 10 0" Stroke="#495267" StrokeThickness="1.7" StrokeLineJoin="Round"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,16,0"
+                    VerticalAlignment="Center" HorizontalAlignment="Right" IsHitTestVisible="False"/>
+              <ToggleButton Focusable="False" ClickMode="Press" Cursor="Hand"
+                   IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <Popup Name="PART_Popup" Placement="Bottom" VerticalOffset="3" Focusable="False"
+                     IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True">
+                <Border Background="White" CornerRadius="10" Padding="4" BorderThickness="1" BorderBrush="#CDD2DB"
+                        Width="{Binding ActualWidth, ElementName=Frame}">
+                  <ScrollViewer MaxHeight="218" CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="#9098AA"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="#CE8B20"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Auto" TargetType="CheckBox">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent" Cursor="Hand">
+              <Border Name="Box" CornerRadius="5" Width="18" Height="18" BorderThickness="1"
+                      BorderBrush="#BFC6D1" Background="White">
+                <Path Name="Tick" Data="M0 4 L3.2 7.2 L10 0" Stroke="#222B40" StrokeThickness="2"
+                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
+              </Border>
+              <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="#FFCA58"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="#EBB141"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="#735321"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Border BorderBrush="#CDD0D4" BorderThickness="1">
+    <StackPanel Margin="21,0">
+      <Grid Name="TitleBar" Height="65" Background="Transparent">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Image Name="Logo" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock Text="猫爪连点" FontSize="18" FontWeight="Bold" Margin="10,0,0,1" VerticalAlignment="Center"/>
+          <TextBlock Text="Bongo Cat" Foreground="#737B8B" FontSize="13" FontFamily="Segoe UI Semibold"
+                     Margin="9,3,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-8,0">
+          <Button Name="Minimize" Style="{StaticResource ToolButton}" ToolTip="最小化" AutomationProperties.Name="最小化" IsTabStop="False">
+            <Path Stroke="#424C60" StrokeThickness="1.5" Data="M0 0 H12"/>
+          </Button>
+          <Button Name="Quit" Style="{StaticResource ToolButton}" ToolTip="退出并停止连点" AutomationProperties.Name="退出" IsTabStop="False">
+            <Path Stroke="#424C60" StrokeThickness="1.5" Data="M0 0 L11 11 M11 0 L0 11"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+      <Border Background="#222B40" Height="140" CornerRadius="16">
+        <Grid>
+          <StackPanel Margin="21,17,0,0" HorizontalAlignment="Left">
+            <StackPanel Orientation="Horizontal" Height="20">
+              <Ellipse Name="Lamp" Width="8" Height="8" Fill="#78E4BA"/>
+              <TextBlock Name="Status" Text="正在连点" Margin="8,0,0,0" Foreground="#98EBCD" FontSize="13"
+                         VerticalAlignment="Center" FontWeight="DemiBold"/>
+            </StackPanel>
+            <Viewbox MaxWidth="190" StretchDirection="DownOnly" HorizontalAlignment="Left" Height="62">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Name="Count" Text="0" FontFamily="Segoe UI Semibold" FontSize="44" Foreground="White"
+                           Typography.NumeralAlignment="Tabular" TextOptions.TextFormattingMode="Ideal"/>
+                <TextBlock Text="次" FontSize="14" Margin="8,0,0,9" Foreground="#CCD2E0" VerticalAlignment="Bottom"/>
+              </StackPanel>
+            </Viewbox>
+            <TextBlock Text="本次已发送" Margin="0,2,0,0" FontSize="13" Foreground="#C3CCDD"/>
+          </StackPanel>
+          <!-- An original illustration of a striped paw resting on the selected key. -->
+          <Canvas Width="143" Height="140" HorizontalAlignment="Right" ClipToBounds="True">
+            <Ellipse Fill="#161F32" Width="113" Height="14" Canvas.Left="9" Canvas.Top="113"/>
+            <Path Fill="#EE9B32" Stroke="#111B30" StrokeThickness="3" StrokeLineJoin="Round"
+                  Data="M23 77 Q24 70 33 70 H95 Q105 70 106 79 L111 104 Q113 118 100 118 H29 Q14 118 17 104 Z"/>
+            <Rectangle RadiusX="10" RadiusY="10" Fill="#FFCB59" Width="84" Height="37" Canvas.Left="22" Canvas.Top="67" Stroke="#182136" StrokeThickness="2.6"/>
+            <Path Stroke="#FFE697" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Data="M27 81 Q27 72 35 72 H91"/>
+            <TextBlock Name="KeyArt" Text="F15" FontFamily="Segoe UI" FontWeight="Bold" FontSize="18"
+                       Canvas.Left="22" Canvas.Top="74" Width="84" TextAlignment="Center" Foreground="#293144"/>
+            <Path Data="M63 -4 L46 33 C32 38 29 59 42 65 Q49 69 55 65 Q63 72 72 66 Q86 71 93 58 L121 -4Z"
+                  Fill="#F4AC59" Stroke="#131D31" StrokeThickness="3" StrokeLineJoin="Round"/>
+            <Path Data="M54 19 Q76 34 99 40 L91 58 Q85 70 72 64 Q63 70 55 63 Q39 70 36 53 Q34 41 47 34Z"
+                  Fill="#FFF6E5"/>
+            <Path Data="M108 3 L89 -2 Q86 6 105 11 Z M102 17 Q79 8 79 15 Q80 22 98 26Z"
+                  Fill="#D98133"/>
+            <Path Data="M55 65 Q50 60 54 51 M72 66 Q68 61 72 53" Stroke="#473545" StrokeThickness="2.5"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M23 44 L14 38 M19 55 L8 55 M109 54 L118 46 M114 64 L126 62"
+                  Stroke="#FFCD63" StrokeThickness="3.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <Path Data="M31 13 Q32 20 38 21 Q32 22 31 29 Q30 22 24 21 Q30 20 31 13
+                        M124 87 Q125 92 130 93 Q125 94 124 99 Q123 94 118 93 Q123 92 124 87" Fill="#FFF7D8"/>
+          </Canvas>
+        </Grid>
+      </Border>
+      <Grid Margin="0,20,0,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="136"/>
+          <ColumnDefinition Width="16"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock Style="{StaticResource Label}" Text="模拟按键"/>
+          <ComboBox Name="KeyList" Style="{StaticResource Keys}" AutomationProperties.Name="模拟按键" ToolTip="选择 F13 至 F24，无需实体键盘带有此键"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2">
+          <TextBlock Style="{StaticResource Label}" Text="连点速度"/>
+          <Border Style="{StaticResource Field}" ToolTip="每秒 1 到 10 次，调整后即时生效">
+            <Grid Margin="4,0">
+              <Button Name="Less" HorizontalAlignment="Left" Style="{StaticResource ToolButton}" AutomationProperties.Name="减慢">
+                <Path Data="M0 0 H12" Stroke="#222B40" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Button>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock Name="Rate" FontFamily="Segoe UI Semibold" Text="5" FontSize="18" Margin="0,0,5,1"/>
+                <TextBlock Text="次/秒" FontSize="13" VerticalAlignment="Center" Foreground="#50596C"/>
+              </StackPanel>
+              <Button Name="More" HorizontalAlignment="Right" Style="{StaticResource ToolButton}" AutomationProperties.Name="加快">
+                <Path Data="M0 6 H12 M6 0 V12" Stroke="#222B40" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Button>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Grid>
+      <CheckBox Name="AutoStart" Content="打开工具时自动开始" FontSize="13" Foreground="#414A5B" Style="{StaticResource Auto}"
+                HorizontalAlignment="Left" Margin="1,18,0,19" ToolTip="如果 Bongo Cat 尚未运行，会先等待游戏启动"/>
+      <Button Name="Toggle" Height="51" Cursor="Hand" Foreground="#222B40">
+        <Button.Template>
+          <ControlTemplate TargetType="Button">
+            <Border Name="Plate" Background="#FFCA58" CornerRadius="12">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Plate" Property="Background" Value="#FFD473"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Plate" Property="Background" Value="#F7B939"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Button.Template>
+        <StackPanel Orientation="Horizontal">
+          <Path Name="ActionIcon" Fill="#222B40" VerticalAlignment="Center" Width="14" Height="15" Stretch="Uniform"
+                Data="M0 0 H5 V15 H0 Z M9 0 H14 V15 H9 Z"/>
+          <TextBlock Name="ActionText" Text="暂停连点" Margin="10,0,0,1" VerticalAlignment="Center" FontSize="16" FontWeight="Bold"/>
+          <Border Name="Badge" Margin="11,0,0,0" CornerRadius="5" Background="#26FFFFFF" BorderBrush="#75222B40" BorderThickness="1"
+                  Padding="6,1,6,2" VerticalAlignment="Center">
+            <TextBlock Name="Hotkey" Text="F8" FontFamily="Segoe UI Semibold" FontSize="12"/>
+          </Border>
+        </StackPanel>
+      </Button>
+      <StackPanel Orientation="Horizontal" Margin="0,14,0,17" HorizontalAlignment="Center">
+        <Grid Width="14" Height="14" Margin="0,1,6,0">
+          <Ellipse Stroke="#717D90" StrokeThickness="1.2"/>
+          <Path Data="M7 6.3 V10 M7 3.8 V4" Stroke="#717D90" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        </Grid>
+        <TextBlock Name="Notice" Text="前台窗口也会收到按键，请避开常用快捷键。" FontSize="12" Foreground="#626E80"
+                   MaxWidth="315" TextWrapping="Wrap"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

@@ -1,0 +1,10 @@
+*.exe
+*.pdb
+*.user
+.vs/
+bin/
+obj/
+qa/Generated.cs
+/preview.png
+options.ini
+Thumbs.db
