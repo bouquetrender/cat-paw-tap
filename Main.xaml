@@ -296,7 +296,7 @@
                 </ControlTemplate>
               </Button.Template>
               <StackPanel Orientation="Horizontal">
-                <TextBlock Name="MouseAction" Text="3 秒后定位" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
+                <TextBlock Name="MouseAction" Text="3 秒后开始" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
                 <Border Name="MouseBadge" Margin="10,0,0,0" Padding="6,1,6,2" BorderBrush="#A1AABB" BorderThickness="1"
                         CornerRadius="5" VerticalAlignment="Center">
                   <TextBlock Name="MouseHotkey" Text="F9" FontFamily="Segoe UI Semibold" FontSize="12"/>
@@ -304,8 +304,10 @@
               </StackPanel>
             </Button>
           </Grid>
-          <TextBlock Name="MouseHint" Text="鼠标停在物品处按 F9 开始，移动鼠标即停。"
+          <TextBlock Name="MouseHint" Text="按 F9 后 3 秒内移到目标，开始后移动鼠标即停。"
                      FontSize="12" TextWrapping="Wrap" Foreground="#606C80" Margin="1,10,0,0"/>
+          <TextBlock Text="会点击指针下的任何窗口，游戏关闭后仍会继续。" FontSize="12"
+                     TextWrapping="Wrap" Foreground="#8A5010" Margin="1,4,0,0"/>
         </StackPanel>
       </Border>
     </StackPanel>

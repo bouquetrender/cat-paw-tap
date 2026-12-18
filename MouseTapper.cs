@@ -4,13 +4,12 @@ using System.Threading;
 
 namespace PawTap
 {
-    internal enum MouseState { Off, Countdown, Waiting, Running, Moved, GameClosed, Blocked, ReleaseFailed, Failed }
+    internal enum MouseState { Off, Countdown, Waiting, Running, Moved, Blocked, ReleaseFailed, Failed }
 
     internal interface IMouseTarget : IDisposable
     {
-        bool GameOpen();
         bool Position(out int x, out int y);
-        bool CanClick(int x, int y);
+        bool Busy();
         bool Send(bool up);
     }
 
@@ -94,7 +93,6 @@ namespace PawTap
         {
             try
             {
-                if (!target.GameOpen()) { state = MouseState.GameClosed; return; }
                 if (delay > 0)
                 {
                     if (stop.WaitOne(delay)) return;
@@ -102,33 +100,26 @@ namespace PawTap
                 }
                 var clock = Stopwatch.StartNew();
                 long lastDown = -1;
-                long safeSince = -1;
                 while (!stop.WaitOne(0))
                 {
                     if (!StillHere()) return;
-                    if (!target.GameOpen()) { state = MouseState.GameClosed; return; }
-                    if (!target.CanClick(x, y))
-                    {
-                        safeSince = -1;
-                        state = MouseState.Waiting;
-                        if (stop.WaitOne(60)) return;
-                        continue;
-                    }
                     long now = clock.ElapsedMilliseconds;
-                    if (safeSince < 0) safeSince = now;
-                    state = MouseState.Running;
                     int interval = Math.Min(600000, Math.Max(100, IntervalMs));
-                    // First wait for a stable hit test. Never catch up after a missed slot.
-                    long due = safeSince + 200;
-                    if (lastDown >= 0) due = Math.Max(due, lastDown + interval);
+                    // First click directly after the countdown. Don't replay missed clicks.
+                    long due = lastDown < 0 ? 0 : lastDown + interval;
                     if (now < due)
                     {
                         if (stop.WaitOne((int)Math.Min(50, due - now))) return;
                         continue;
                     }
+                    if (target.Busy())
+                    {
+                        state = MouseState.Waiting;
+                        if (stop.WaitOne(50)) return;
+                        continue;
+                    }
                     if (!StillHere() || stop.WaitOne(0)) return;
-                    if (!target.CanClick(x, y)) { safeSince = -1; continue; }
-                    if (stop.WaitOne(0)) return;
+                    state = MouseState.Running;
                     if (!target.Send(false)) { state = MouseState.Blocked; return; }
                     held = true;
                     lastDown = clock.ElapsedMilliseconds;

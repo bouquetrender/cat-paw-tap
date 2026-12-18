@@ -5,39 +5,37 @@ using System.Threading;
 
 namespace PawTap
 {
-    // All coordinates, window conditions and button transitions live in memory.
+    // All coordinates, input states and button transitions live in memory.
     internal sealed class MockMouse : IMouseTarget
     {
         public readonly Stopwatch Clock = Stopwatch.StartNew();
         public readonly List<long> Times = new List<long>();
-        public volatile bool Open = true, Readable = true, Covered, Busy, RejectDown, ThrowOnCheck;
+        public volatile bool Readable = true, PhysicalInput, RejectDown, ThrowOnCheck;
         public volatile int X = -77, Y = 40, Reads, Checks, Attempts, Downs, Ups, RejectUps;
-        public int FirstThread, LastX, LastY;
+        public int FirstThread, FirstX, FirstY;
         public long FirstRead;
         public bool Held, Disposed, Unbalanced;
 
-        public bool GameOpen() { return Open; }
-
         public bool Position(out int x, out int y)
         {
+            x = X;
+            y = Y;
             if (Reads == 0)
             {
                 FirstThread = Thread.CurrentThread.ManagedThreadId;
                 FirstRead = Clock.ElapsedMilliseconds;
+                FirstX = x;
+                FirstY = y;
             }
-            x = X;
-            y = Y;
             Reads++;
             return Readable;
         }
 
-        public bool CanClick(int x, int y)
+        public bool Busy()
         {
             if (ThrowOnCheck) throw new InvalidOperationException("mock failure");
-            LastX = x;
-            LastY = y;
             Checks++;
-            return !Covered && !Busy;
+            return PhysicalInput;
         }
 
         public bool Send(bool up)
@@ -92,25 +90,28 @@ namespace PawTap
 
         static int Main()
         {
-            Check("F9 captures the point on the calling thread", (t, m) =>
+            Check("zero delay captures on the calling thread and clicks immediately", (t, m) =>
             {
                 t.Start(0);
                 Assert(m.FirstThread == Thread.CurrentThread.ManagedThreadId, "asynchronous snapshot");
                 Until(() => t.Total == 1, "first pair");
                 t.Pause();
-                Assert(m.LastX == -77 && m.LastY == 40, "wrong target");
-                Assert(m.Times[0] - m.FirstRead >= 190 && m.Times[1] - m.Times[0] >= 35, "early click or release");
+                Assert(m.FirstX == -77 && m.FirstY == 40, "wrong target");
+                Assert(m.Times[0] - m.FirstRead < 150 && m.Times[1] - m.Times[0] >= 35, "delayed click or early release");
             });
             Check("countdown captures the new location after the delay", (t, m) =>
             {
                 t.Start(300);
                 Assert(t.Enabled && t.State == MouseState.Countdown && m.Reads == 0, "premature capture");
                 m.X = 543;
+                Thread.Sleep(120);
+                Assert(m.Reads == 0 && m.Attempts == 0, "input during countdown");
                 m.Y = -321;
                 Until(() => t.Total == 1, "delayed pair");
                 t.Pause();
-                Assert(m.FirstRead >= 285 && m.Times[0] - m.FirstRead >= 190, "early capture or click");
-                Assert(m.LastX == 543 && m.LastY == -321, "old location");
+                Assert(m.FirstThread != Thread.CurrentThread.ManagedThreadId, "countdown blocked caller");
+                Assert(m.FirstRead >= 285 && m.Times[0] - m.FirstRead < 150, "early capture or delayed click");
+                Assert(m.FirstX == 543 && m.FirstY == -321, "old location");
             });
             Check("cancel countdown", (t, m) =>
             {
@@ -119,58 +120,51 @@ namespace PawTap
                 Thread.Sleep(310);
                 Assert(!t.Enabled && t.State == MouseState.Off && m.Reads == 0 && m.Attempts == 0, "late input");
             });
-            Check("game closed before start or during a click", (t, m) =>
+            Check("repeat at arbitrary coordinates without game or window data", (t, m) =>
             {
-                m.Open = false;
+                m.X = -1536;
+                m.Y = -720;
+                t.IntervalMs = 100;
                 t.Start(0);
-                Until(() => t.State == MouseState.GameClosed, "no game");
-                Assert(!t.Enabled && m.Attempts == 0, "unexpected click");
-                m.Open = true;
-                t.Start(0);
-                Until(() => m.Downs == 1, "down");
-                m.Open = false;
-                Until(() => t.State == MouseState.GameClosed, "game exit");
-                m.Open = true;
-                Thread.Sleep(250);
-                Assert(!t.Enabled && t.Total == 1 && m.Ups == 1, "resumed or held after exit");
+                Until(() => t.Total >= 3, "unrestricted clicks");
+                Assert(t.Enabled && t.State == MouseState.Running, "unexpected stop");
+                t.Pause();
+                Assert(m.X == -1536 && m.Y == -720 && t.Total == m.Ups, "wrong point or count");
             });
-            Check("one pixel of movement stops even when covered", (t, m) =>
+            Check("one pixel of movement stops even while waiting", (t, m) =>
             {
-                m.Covered = true;
+                m.PhysicalInput = true;
                 t.Start(0);
                 Until(() => m.Checks > 0, "target check");
                 m.X++;
                 Until(() => t.State == MouseState.Moved, "horizontal movement");
                 Assert(!t.Enabled && m.Attempts == 0, "click after move");
-                m.Covered = false;
+                m.PhysicalInput = false;
                 t.Start(0);
                 Until(() => m.Downs == 1, "restart");
                 m.Y--;
                 Until(() => t.State == MouseState.Moved, "vertical movement");
                 Assert(!t.Enabled && m.Ups == 1 && t.Total == 1, "move did not stop");
             });
-            Check("covered target waits and must stabilize again", (t, m) =>
+            Check("busy input during a click permits release but skips repeats", (t, m) =>
             {
-                t.IntervalMs = 100;
+                t.IntervalMs = 200;
                 t.Start(0);
-                Until(() => t.State == MouseState.Running, "initial check");
-                m.Covered = true;
-                Until(() => t.State == MouseState.Waiting, "covered");
+                Until(() => m.Downs == 1, "down");
+                m.PhysicalInput = true;
+                Until(() => t.State == MouseState.Waiting, "busy");
                 Thread.Sleep(260);
-                Assert(t.Enabled && m.Attempts == 0, "click while covered");
-                long uncovered = m.Clock.ElapsedMilliseconds;
-                m.Covered = false;
-                Until(() => t.Total >= 1, "uncovered");
-                t.Pause();
-                Assert(m.Times[0] - uncovered >= 190, "unstable target");
+                Assert(t.Enabled && m.Ups == 1 && m.Attempts == 2, "wrong button sequence while busy");
+                m.PhysicalInput = false;
+                Until(() => t.Total >= 2, "idle again");
             });
             Check("busy target suppresses clicks and recovers", (t, m) =>
             {
-                m.Busy = true;
+                m.PhysicalInput = true;
                 t.Start(0);
                 Until(() => m.Checks >= 5, "busy");
                 Assert(t.State == MouseState.Waiting && m.Attempts == 0, "clicked while busy");
-                m.Busy = false;
+                m.PhysicalInput = false;
                 Until(() => t.Total == 1, "idle");
             });
             Check("shorten and lengthen the live interval", (t, m) =>
@@ -209,6 +203,7 @@ namespace PawTap
                 t.Start(0);
                 Assert(t.State == MouseState.Blocked && !t.Enabled, "start was not blocked");
                 m.Readable = true;
+                m.PhysicalInput = true;
                 t.Start(0);
                 Until(() => m.Checks > 0, "tracking");
                 m.Readable = false;

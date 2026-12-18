@@ -87,7 +87,6 @@ namespace PawTap
     {
         readonly int session;
         Process target;
-        public int ProcessId { get { return target == null ? 0 : target.Id; } }
 
         public Game()
         {

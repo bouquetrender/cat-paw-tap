@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("猫爪连点")]
 [assembly: AssemblyProduct("PawTap")]
 [assembly: AssemblyDescription("用于 Bongo Cat 的键盘连点与鼠标定点点击工具")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace PawTap
 {
@@ -143,7 +143,7 @@ namespace PawTap
             Apply(false);
             keys.SelectionChanged += delegate { if (keys.SelectedIndex >= 0) Apply(true); };
             interval.SelectionChanged += delegate { if (interval.SelectedIndex >= 0) Apply(true); };
-            Part<Button>("MouseToggle").Click += delegate { ToggleMouse(3000); };
+            Part<Button>("MouseToggle").Click += delegate { ToggleMouse(); };
             auto.Click += delegate { Apply(true); };
             Part<Button>("Less").Click += delegate { Adjust(-1); };
             Part<Button>("More").Click += delegate { Adjust(1); };
@@ -182,7 +182,7 @@ namespace PawTap
             mouseHotkey = RegisterHotKey(hwnd, MouseHotkeyId, NoRepeat, 0x78);
             if (!mouseHotkey) Part<Border>("MouseBadge").Visibility = Visibility.Collapsed;
             Part<Button>("MouseToggle").ToolTip = mouseHotkey ?
-                "点按钮后有 3 秒移动到目标。也可以在目标位置按 F9 立即定位。" :
+                "点按钮或按 F9 后开始 3 秒倒计时，倒计时结束时直接点击指针下方。" :
                 "F9 已被占用。点击后请在 3 秒内移到目标位置。";
             hasHotkey = RegisterHotKey(hwnd, HotkeyId, NoRepeat, 0x77);
             if (!hasHotkey)
@@ -207,7 +207,7 @@ namespace PawTap
             if (message == 0x0312 && w.ToInt32() == MouseHotkeyId)
             {
                 handled = true;
-                ToggleMouse(0);
+                ToggleMouse();
             }
             // Suspend, session lock and logoff are stop points, never auto-resume.
             if ((message == 0x0218 && w.ToInt32() == 4) ||
@@ -259,9 +259,9 @@ namespace PawTap
             Refresh();
         }
 
-        void ToggleMouse(int delayMs)
+        void ToggleMouse()
         {
-            if (mouse.Enabled) mouse.Pause(); else mouse.Start(delayMs);
+            if (mouse.Enabled) mouse.Pause(); else mouse.Start(3000);
             Refresh();
         }
 
@@ -278,20 +278,20 @@ namespace PawTap
             if (state == lastMouseState && seconds == lastSecond) return;
             lastMouseState = state;
             lastSecond = seconds;
-            string action = "3 秒后定位";
-            string hint = mouseHotkey ? "鼠标停在物品处按 F9 开始，移动鼠标即停。" :
-                "F9 已占用。点按钮后 3 秒内移到物品处，移动即停。";
+            string action = "3 秒后开始";
+            string hint = mouseHotkey ? "按 F9 后 3 秒内移到目标，开始后移动鼠标即停。" :
+                "F9 已占用。点按钮后 3 秒内移到目标，开始后移动即停。";
             string color = "#606C80";
             switch (state)
             {
                 case MouseState.Countdown:
-                    action = "取消定位";
-                    hint = "请把指针移到物品处并停住，" + seconds + " 秒后定位。";
+                    action = "取消倒计时";
+                    hint = "请把指针移到目标并停住，" + Math.Max(1, seconds) + " 秒后点击。";
                     color = "#915606";
                     break;
                 case MouseState.Waiting:
                     action = "停止等待";
-                    hint = "正在等待此处可点击的 Bongo Cat 窗口，移动即停。";
+                    hint = "请松开鼠标按键和修饰键，松开后将继续点击。";
                     color = "#915606";
                     break;
                 case MouseState.Running:
@@ -303,16 +303,13 @@ namespace PawTap
                     hint = mouseHotkey ? "鼠标已移动，点击已停。移到新位置按 F9 可重新开始。" :
                         "鼠标已移动，点击已停。请重新定位。";
                     break;
-                case MouseState.GameClosed:
-                    hint = "未检测到 Bongo Cat。请打开游戏后重新定位。";
-                    break;
                 case MouseState.ReleaseFailed:
                     hint = "松开鼠标失败，请手动按下并松开鼠标主键。";
                     color = "#A23426";
                     break;
                 case MouseState.Blocked:
                 case MouseState.Failed:
-                    hint = "鼠标操作受限，点击已停止。请回到游戏后重新定位。";
+                    hint = "Windows 未接受鼠标操作，点击已停止。";
                     color = "#A23426";
                     break;
             }
@@ -344,10 +341,10 @@ namespace PawTap
                     status = "键盘连点中"; color = "#86E8BE"; break;
                 case TapStatus.Waiting:
                     status = "等待 Bongo Cat 启动"; color = "#FFCF66";
-                    notice = "请先打开 Bongo Cat，检测到游戏后会自动开始。"; break;
+                    notice = "键盘等待游戏启动，鼠标可单独使用。"; break;
                 case TapStatus.GameClosed:
-                    status = "游戏已关闭"; color = "#FFCF66";
-                    notice = "已停止发送。重新打开 Bongo Cat 后可继续。"; break;
+                    status = "键盘已暂停"; color = "#FFCF66";
+                    notice = "游戏已关闭，鼠标连点需单独停止。"; break;
                 case TapStatus.Blocked:
                     status = "按键受限"; color = "#FFAC99";
                     notice = "Windows 未接受按键。请切回普通窗口后重试。"; break;
