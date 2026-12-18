@@ -16,14 +16,17 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("猫爪连点")]
 [assembly: AssemblyProduct("PawTap")]
-[assembly: AssemblyDescription("用于 Bongo Cat 的可调速按键连点工具")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyDescription("用于 Bongo Cat 的键盘连点与鼠标定点点击工具")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace PawTap
 {
     internal sealed class Settings
     {
         public int Key = 15, Rate = 5;
+        public static readonly int[] Intervals = { 100, 200, 500, 1000, 2000, 3000, 5000,
+            10000, 15000, 30000, 60000, 120000, 300000, 600000 };
+        public int MouseIntervalMs = 2000;
         public bool AutoStart = true;
         readonly string file = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData), "PawTap", "options.ini");
@@ -42,6 +45,8 @@ namespace PawTap
                     if (parts[0] == "Key" && int.TryParse(parts[1], out n) && n >= 13 && n <= 24) Key = n;
                     if (parts[0] == "Rate" && int.TryParse(parts[1], out n) && n >= 1 && n <= 10) Rate = n;
                     if (parts[0] == "AutoStart" && bool.TryParse(parts[1], out b)) AutoStart = b;
+                    if (parts[0] == "MouseIntervalMs" && int.TryParse(parts[1], out n)
+                        && Array.IndexOf(Intervals, n) >= 0) MouseIntervalMs = n;
                 }
             }
             catch (IOException) {}
@@ -54,7 +59,8 @@ namespace PawTap
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
                 File.WriteAllLines(file, new string[] {
-                    "Key=" + Key, "Rate=" + Rate, "AutoStart=" + AutoStart
+                    "Key=" + Key, "Rate=" + Rate, "AutoStart=" + AutoStart,
+                    "MouseIntervalMs=" + MouseIntervalMs
                 });
                 return true;
             }
@@ -65,7 +71,7 @@ namespace PawTap
 
     internal sealed class Controller
     {
-        const int HotkeyId = 876;
+        const int HotkeyId = 876, MouseHotkeyId = 877;
         const string WindowTitle = "猫爪连点 · Bongo Cat";
         const string DefaultNotice = "前台窗口也会收到按键，请避开常用快捷键。";
         const uint NoRepeat = 0x4000;
@@ -80,6 +86,12 @@ namespace PawTap
 
         readonly Window view;
         readonly Tapper tap;
+        readonly MouseTapper mouse;
+        readonly ComboBox interval;
+        bool mouseHotkey;
+        long lastMouseTotal = -1;
+        int lastSecond = -1;
+        MouseState? lastMouseState;
         readonly Settings prefs = new Settings();
         readonly DispatcherTimer timer = new DispatcherTimer();
         readonly ComboBox keys;
@@ -108,19 +120,30 @@ namespace PawTap
             return window;
         }
 
-        Controller(Tapper tapper)
+        Controller(Tapper tapper, MouseTapper clicker)
         {
             tap = tapper;
+            mouse = clicker;
             prefs.Read();
             view = CreateView();
             keys = Part<ComboBox>("KeyList");
             auto = Part<CheckBox>("AutoStart");
             count = Part<TextBlock>("Count");
+            interval = Part<ComboBox>("MouseInterval");
+            foreach (int ms in Settings.Intervals)
+            {
+                string text = ms >= 60000 ? (ms / 60000) + " 分钟" :
+                    (ms / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " 秒";
+                interval.Items.Add(text + " / 次");
+            }
+            interval.SelectedIndex = Array.IndexOf(Settings.Intervals, prefs.MouseIntervalMs);
             for (int k = 13; k <= 24; k++) keys.Items.Add("F" + k);
             keys.SelectedIndex = prefs.Key - 13;
             auto.IsChecked = prefs.AutoStart;
             Apply(false);
             keys.SelectionChanged += delegate { if (keys.SelectedIndex >= 0) Apply(true); };
+            interval.SelectionChanged += delegate { if (interval.SelectedIndex >= 0) Apply(true); };
+            Part<Button>("MouseToggle").Click += delegate { ToggleMouse(3000); };
             auto.Click += delegate { Apply(true); };
             Part<Button>("Less").Click += delegate { Adjust(-1); };
             Part<Button>("More").Click += delegate { Adjust(1); };
@@ -133,9 +156,9 @@ namespace PawTap
             };
             view.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.Key == Key.Escape && !keys.IsDropDownOpen && tap.Enabled)
+                if (e.Key == Key.Escape && !keys.IsDropDownOpen && !interval.IsDropDownOpen && (tap.Enabled || mouse.Enabled))
                 {
-                    tap.Pause(); Refresh(); e.Handled = true;
+                    mouse.Pause(); tap.Pause(); Refresh(); e.Handled = true;
                 }
             };
             view.SourceInitialized += OnReady;
@@ -156,6 +179,11 @@ namespace PawTap
             source = HwndSource.FromHwnd(hwnd);
             source.AddHook(Messages);
             sessionRegistered = WTSRegisterSessionNotification(hwnd, 0);
+            mouseHotkey = RegisterHotKey(hwnd, MouseHotkeyId, NoRepeat, 0x78);
+            if (!mouseHotkey) Part<Border>("MouseBadge").Visibility = Visibility.Collapsed;
+            Part<Button>("MouseToggle").ToolTip = mouseHotkey ?
+                "点按钮后有 3 秒移动到目标。也可以在目标位置按 F9 立即定位。" :
+                "F9 已被占用。点击后请在 3 秒内移到目标位置。";
             hasHotkey = RegisterHotKey(hwnd, HotkeyId, NoRepeat, 0x77);
             if (!hasHotkey)
             {
@@ -176,12 +204,24 @@ namespace PawTap
                 handled = true;
                 Toggle();
             }
+            if (message == 0x0312 && w.ToInt32() == MouseHotkeyId)
+            {
+                handled = true;
+                ToggleMouse(0);
+            }
             // Suspend, session lock and logoff are stop points, never auto-resume.
             if ((message == 0x0218 && w.ToInt32() == 4) ||
-                (message == 0x02B1 && (w.ToInt32() == 7 || w.ToInt32() == 6)) ||
+                (message == 0x02B1 && (w.ToInt32() == 7 || w.ToInt32() == 6 ||
+                w.ToInt32() == 2 || w.ToInt32() == 4)) ||
                 message == 0x0011)
             {
+                mouse.Pause();
                 tap.Pause();
+                Refresh();
+            }
+            if (message == 0x007E && mouse.Enabled) // WM_DISPLAYCHANGE
+            {
+                mouse.Pause();
                 Refresh();
             }
             return IntPtr.Zero;
@@ -197,6 +237,8 @@ namespace PawTap
         {
             prefs.Key = keys.SelectedIndex + 13;
             prefs.AutoStart = auto.IsChecked == true;
+            prefs.MouseIntervalMs = Settings.Intervals[interval.SelectedIndex];
+            mouse.IntervalMs = prefs.MouseIntervalMs;
             tap.Key = prefs.Key;
             tap.Rate = prefs.Rate;
             Part<TextBlock>("KeyArt").Text = "F" + prefs.Key;
@@ -217,8 +259,72 @@ namespace PawTap
             Refresh();
         }
 
+        void ToggleMouse(int delayMs)
+        {
+            if (mouse.Enabled) mouse.Pause(); else mouse.Start(delayMs);
+            Refresh();
+        }
+
+        void RefreshMouse()
+        {
+            MouseState state = mouse.State;
+            long total = mouse.Total;
+            if (total != lastMouseTotal)
+            {
+                Part<TextBlock>("MouseTotal").Text = "已点击 " + total.ToString("N0", CultureInfo.InvariantCulture) + " 次";
+                lastMouseTotal = total;
+            }
+            int seconds = state == MouseState.Countdown ? mouse.SecondsLeft : 0;
+            if (state == lastMouseState && seconds == lastSecond) return;
+            lastMouseState = state;
+            lastSecond = seconds;
+            string action = "3 秒后定位";
+            string hint = mouseHotkey ? "鼠标停在物品处按 F9 开始，移动鼠标即停。" :
+                "F9 已占用。点按钮后 3 秒内移到物品处，移动即停。";
+            string color = "#606C80";
+            switch (state)
+            {
+                case MouseState.Countdown:
+                    action = "取消定位";
+                    hint = "请把指针移到物品处并停住，" + seconds + " 秒后定位。";
+                    color = "#915606";
+                    break;
+                case MouseState.Waiting:
+                    action = "停止等待";
+                    hint = "正在等待此处可点击的 Bongo Cat 窗口，移动即停。";
+                    color = "#915606";
+                    break;
+                case MouseState.Running:
+                    action = "停止点击";
+                    hint = "正在定点点击，移动鼠标" + (mouseHotkey ? "或按 F9" : "") + "即可停止。";
+                    color = "#147151";
+                    break;
+                case MouseState.Moved:
+                    hint = mouseHotkey ? "鼠标已移动，点击已停。移到新位置按 F9 可重新开始。" :
+                        "鼠标已移动，点击已停。请重新定位。";
+                    break;
+                case MouseState.GameClosed:
+                    hint = "未检测到 Bongo Cat。请打开游戏后重新定位。";
+                    break;
+                case MouseState.ReleaseFailed:
+                    hint = "松开鼠标失败，请手动按下并松开鼠标主键。";
+                    color = "#A23426";
+                    break;
+                case MouseState.Blocked:
+                case MouseState.Failed:
+                    hint = "鼠标操作受限，点击已停止。请回到游戏后重新定位。";
+                    color = "#A23426";
+                    break;
+            }
+            Part<TextBlock>("MouseAction").Text = action;
+            Part<TextBlock>("MouseHint").Text = hint;
+            Part<TextBlock>("MouseHint").Foreground = (SolidColorBrush)new BrushConverter().ConvertFromString(color);
+            AutomationProperties.SetName(Part<Button>("MouseToggle"), action);
+        }
+
         void Refresh()
         {
+            RefreshMouse();
             TapStatus state = tap.State;
             long total = tap.Total;
             if (total != lastCount)
@@ -228,14 +334,14 @@ namespace PawTap
             }
             if (lastState == state) return;
             lastState = state;
-            string status = "已暂停", color = "#CED7EA";
+            string status = "键盘已暂停", color = "#CED7EA";
             string notice = DefaultNotice;
             if (saveError) notice = "设置无法保存。当前调整仅在本次运行中有效。";
             if (!hasHotkey) notice = "快捷键已被占用，请点击按钮控制连点。";
             switch (state)
             {
                 case TapStatus.Running:
-                    status = "正在连点"; color = "#86E8BE"; break;
+                    status = "键盘连点中"; color = "#86E8BE"; break;
                 case TapStatus.Waiting:
                     status = "等待 Bongo Cat 启动"; color = "#FFCF66";
                     notice = "请先打开 Bongo Cat，检测到游戏后会自动开始。"; break;
@@ -258,9 +364,9 @@ namespace PawTap
             Part<System.Windows.Shapes.Ellipse>("Lamp").Fill = brush;
             Part<TextBlock>("Notice").Text = notice;
             bool active = state == TapStatus.Running || state == TapStatus.Waiting;
-            string action = active ? (state == TapStatus.Waiting ? "取消等待" : "暂停连点") :
-                (state == TapStatus.Paused ? (total == 0 ? "开始连点" : "继续连点") :
-                (state == TapStatus.GameClosed ? "继续连点" : "重试"));
+            string action = active ? (state == TapStatus.Waiting ? "取消等待" : "暂停敲键") :
+                (state == TapStatus.Paused ? (total == 0 ? "开始敲键" : "继续敲键") :
+                (state == TapStatus.GameClosed ? "继续敲键" : "重试"));
             Part<TextBlock>("ActionText").Text = action;
             AutomationProperties.SetName(Part<Button>("Toggle"), action);
             Part<System.Windows.Shapes.Path>("ActionIcon").Data = Geometry.Parse(
@@ -272,7 +378,9 @@ namespace PawTap
             if (disposed) return;
             disposed = true;
             timer.Stop();
+            mouse.Pause();
             tap.Pause();
+            if (mouseHotkey) UnregisterHotKey(hwnd, MouseHotkeyId);
             if (hasHotkey) UnregisterHotKey(hwnd, HotkeyId);
             if (sessionRegistered) WTSUnRegisterSessionNotification(hwnd);
             if (source != null && !source.IsDisposed) source.RemoveHook(Messages);
@@ -297,9 +405,10 @@ namespace PawTap
                 try
                 {
                     using (Tapper tap = new Tapper())
+                    using (MouseTapper mouse = new MouseTapper(new MouseTarget()))
                     {
                         var app = new Application();
-                        var ui = new Controller(tap);
+                        var ui = new Controller(tap, mouse);
                         try { app.Run(ui.view); }
                         finally { ui.Cleanup(); }
                     }

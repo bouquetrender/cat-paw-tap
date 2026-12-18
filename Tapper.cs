@@ -5,8 +5,8 @@ using System.Threading;
 
 namespace PawTap
 {
-    // The only generated keys are F13 through F24. No keyboard hook is installed.
-    internal static class Keyboard
+    // Both input types share the native INPUT layout. No keyboard hook is installed.
+    internal static class NativeInput
     {
         [StructLayout(LayoutKind.Sequential)]
         struct KeyData
@@ -47,7 +47,7 @@ namespace PawTap
 
         static readonly int InputSize = Marshal.SizeOf(typeof(Input));
 
-        public static bool Send(int key, bool up)
+        public static bool SendKey(int key, bool up)
         {
             if (key < 13 || key > 24) return false;
             Input input = new Input();
@@ -58,11 +58,28 @@ namespace PawTap
             return SendInput(1, ref input, InputSize) == 1;
         }
 
+        public static bool SendPrimary(bool up, bool swapped)
+        {
+            Input input = new Input();
+            input.type = 0;    // INPUT_MOUSE, no movement
+            input.data.mouse.flags = swapped ? (up ? 16U : 8U) : (up ? 4U : 2U);
+            return SendInput(1, ref input, InputSize) == 1;
+        }
+
+        public static bool Down(int key) { return GetAsyncKeyState(key) < 0; }
+
+        public static bool ModifierDown()
+        {
+            return Down(0x10) || Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C);
+        }
+    }
+
+    internal static class Keyboard
+    {
+        public static bool Send(int key, bool up) { return NativeInput.SendKey(key, up); }
         public static bool Busy(int key)
         {
-            return GetAsyncKeyState(0x10) < 0 || GetAsyncKeyState(0x11) < 0 ||
-                GetAsyncKeyState(0x12) < 0 || GetAsyncKeyState(0x5B) < 0 ||
-                GetAsyncKeyState(0x5C) < 0 || GetAsyncKeyState(0x6F + key) < 0;
+            return NativeInput.ModifierDown() || NativeInput.Down(0x6F + key);
         }
     }
 
@@ -70,6 +87,7 @@ namespace PawTap
     {
         readonly int session;
         Process target;
+        public int ProcessId { get { return target == null ? 0 : target.Id; } }
 
         public Game()
         {
