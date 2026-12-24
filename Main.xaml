@@ -152,6 +152,8 @@
                      Margin="9,3,0,0" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-8,0">
+          <Button Name="Shortcuts" Style="{StaticResource ToolButton}" Width="62" Content="快捷键" FontSize="13"
+                  Foreground="#47546A" ToolTip="设置键盘和鼠标的全局启停键"/>
           <Button Name="Minimize" Style="{StaticResource ToolButton}" ToolTip="最小化" AutomationProperties.Name="最小化" IsTabStop="False">
             <Path Stroke="#424C60" StrokeThickness="1.5" Data="M0 0 H12"/>
           </Button>
@@ -185,8 +187,10 @@
             <Rectangle RadiusX="10" RadiusY="10" Fill="#FFCB59" Width="84" Height="37" Canvas.Left="22" Canvas.Top="67" Stroke="#182136" StrokeThickness="2.6"/>
             <Path Stroke="#FFE697" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Data="M27 81 Q27 72 35 72 H91"/>
-            <TextBlock Name="KeyArt" Text="F15" FontFamily="Segoe UI" FontWeight="Bold" FontSize="18"
-                       Canvas.Left="22" Canvas.Top="74" Width="84" TextAlignment="Center" Foreground="#293144"/>
+            <Viewbox Canvas.Left="28" Canvas.Top="74" Width="72" Height="23" StretchDirection="DownOnly">
+              <TextBlock Name="KeyArt" Text="F15" FontFamily="Segoe UI, Microsoft YaHei UI" FontWeight="Bold" FontSize="18"
+                         Foreground="#293144"/>
+            </Viewbox>
             <Path Data="M63 -4 L46 33 C32 38 29 59 42 65 Q49 69 55 65 Q63 72 72 66 Q86 71 93 58 L121 -4Z"
                   Fill="#F4AC59" Stroke="#131D31" StrokeThickness="3" StrokeLineJoin="Round"/>
             <Path Data="M54 19 Q76 34 99 40 L91 58 Q85 70 72 64 Q63 70 55 63 Q39 70 36 53 Q34 41 47 34Z"
@@ -210,7 +214,30 @@
         </Grid.ColumnDefinitions>
         <StackPanel>
           <TextBlock Style="{StaticResource Label}" Text="模拟按键"/>
-          <ComboBox Name="KeyList" Style="{StaticResource Keys}" AutomationProperties.Name="模拟按键" ToolTip="选择 F13 至 F24，无需实体键盘带有此键"/>
+          <Button Name="ChooseKey" Cursor="Hand" AutomationProperties.Name="模拟按键" ToolTip="选择 F1 至 F24、字母、数字、小键盘等按键">
+            <Button.Template>
+              <ControlTemplate TargetType="Button">
+                <Border Name="Frame" Style="{StaticResource Field}">
+                  <ContentPresenter VerticalAlignment="Center" Margin="14,0"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Frame" Property="BorderBrush" Value="#9098AA"/>
+                  </Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Frame" Property="BorderBrush" Value="#CE8B20"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Button.Template>
+            <Grid>
+              <Viewbox HorizontalAlignment="Left" MaxWidth="88" StretchDirection="DownOnly">
+                <TextBlock Name="KeyName" FontFamily="Segoe UI Semibold, Microsoft YaHei UI" Foreground="#222B40" FontSize="17"/>
+              </Viewbox>
+              <Path Data="M0 0 L5 5 10 0" Stroke="#495267" StrokeThickness="1.7" StrokeLineJoin="Round"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+            </Grid>
+          </Button>
         </StackPanel>
         <StackPanel Grid.Column="2">
           <TextBlock Style="{StaticResource Label}" Text="键盘速度"/>
@@ -295,6 +322,7 @@
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
               </Button.Template>
+              <Viewbox MaxWidth="177" StretchDirection="DownOnly">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Name="MouseAction" Text="3 秒后开始" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
                 <Border Name="MouseBadge" Margin="10,0,0,0" Padding="6,1,6,2" BorderBrush="#A1AABB" BorderThickness="1"
@@ -302,6 +330,7 @@
                   <TextBlock Name="MouseHotkey" Text="F9" FontFamily="Segoe UI Semibold" FontSize="12"/>
                 </Border>
               </StackPanel>
+              </Viewbox>
             </Button>
           </Grid>
           <TextBlock Name="MouseHint" Text="按 F9 后 3 秒内移到目标，开始后移动鼠标即停。"

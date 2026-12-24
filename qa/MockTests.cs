@@ -1,10 +1,30 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 
 namespace PawTap
 {
+    internal static class NativeInput
+    {
+        public static int Held;
+        public static uint Key, Modifiers;
+        public static bool Occupied;
+        public static bool Down(int key) { return Held == key; }
+        public static bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key)
+        {
+            Key = key;
+            Modifiers = modifiers;
+            return !Occupied || (modifiers & 3) == 3;
+        }
+        public static bool UnregisterHotKey(IntPtr hwnd, int id)
+        {
+            Key = Modifiers = 0;
+            return true;
+        }
+    }
+
     internal sealed class Game : IDisposable
     {
         public static volatile bool Running, Error;
@@ -49,7 +69,7 @@ namespace PawTap
                 Attempts++;
                 if (!up && DenyDown) return false;
                 if (up && DenyUp > 0) { DenyUp--; return false; }
-                if (key < 13 || key > 24) Problem = "unexpected key";
+                if (TapKey.Find(key) == null) Problem = "unexpected key";
                 if (up ? HeldKey != key : HeldKey != 0) Problem = "unbalanced stream";
                 HeldKey = up ? 0 : key;
                 Events.Add(up ? -key : key);
@@ -113,6 +133,75 @@ namespace PawTap
         }
         static int Main()
         {
+            Check("keyboard layout, legacy settings and all key round-trips", t =>
+            {
+                string path = Path.GetTempFileName();
+                try
+                {
+                    File.WriteAllLines(path, new[] { "Key=14", "Rate=10", "AutoStart=True", "MouseIntervalMs=1000" });
+                    var prefs = new Settings(path);
+                    prefs.Read();
+                    Assert(prefs.Key == 0x7D && prefs.Rate == 10 && prefs.AutoStart && prefs.MouseIntervalMs == 1000, "legacy settings");
+                    Assert(prefs.KeyboardHotkey == TapKey.F8 && prefs.MouseHotkey == TapKey.F9, "default shortcuts");
+                    for (int n = 1; n <= 24; n++) Assert(TapKey.Find(0x6F + n).Name == "F" + n, "function key");
+                    foreach (char c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") Assert(TapKey.Find(c).Vk == c, "letter or number");
+                    Assert(TapKey.Find(TapKey.NumEnter).Vk == 13 && TapKey.Find(TapKey.NumEnter).Extended &&
+                        !TapKey.Find(13).Extended && TapKey.Find(0x27).Extended && !TapKey.Find(0xA1).Extended, "extended keys");
+                    int count = 0;
+                    foreach (TapKey key in TapKey.All)
+                    {
+                        prefs.Key = key.Code;
+                        prefs.KeyboardHotkey = key.Vk;
+                        prefs.MouseHotkey = key.Vk == TapKey.F1 ? TapKey.F9 : TapKey.F1;
+                        Assert(prefs.Save(), "save");
+                        var copy = new Settings(path);
+                        copy.Read();
+                        Assert(copy.Key == key.Code && copy.KeyboardHotkey == key.Vk && copy.MouseHotkey == prefs.MouseHotkey, key.Name);
+                        count++;
+                    }
+                    Console.WriteLine("      checked {0} key choices", count);
+                    File.WriteAllLines(path, new[] { "KeyCode=1", "KeyboardHotkey=65", "MouseHotkey=65" });
+                    var invalid = new Settings(path);
+                    invalid.Read();
+                    Assert(invalid.Key == TapKey.F15 && invalid.KeyboardHotkey == TapKey.F8 &&
+                        invalid.MouseHotkey == TapKey.F9, "invalid and duplicate assignments");
+                }
+                finally { File.Delete(path); }
+            });
+            Check("shortcut conflicts, F12 and modifier key repeat suppression", t =>
+            {
+                var hotkey = new Shortcut(876, TapKey.F8);
+                var mouse = new Shortcut(877, TapKey.F9);
+                IntPtr hwnd = IntPtr.Zero;
+                hotkey.Bind(hwnd, TapKey.F1, TapKey.F15);
+                Assert(hotkey.Name == "F1" && NativeInput.Key == TapKey.F1 && NativeInput.Modifiers == 0x4000, "F1");
+                hotkey.Unbind(hwnd);
+                hotkey.Bind(hwnd, TapKey.F8, TapKey.F8);
+                Assert(hotkey.Name == "Ctrl+Alt+F8" && NativeInput.Modifiers == 0x4003, "F8 conflict");
+                hotkey.Unbind(hwnd);
+                mouse.Bind(hwnd, TapKey.F9, TapKey.F9);
+                Assert(mouse.Name == "Ctrl+Alt+F9" && NativeInput.Modifiers == 0x4003, "F9 conflict");
+                mouse.Unbind(hwnd);
+                hotkey.Bind(hwnd, 13, TapKey.NumEnter);
+                Assert(NativeInput.Key != 13, "keypad Enter conflict");
+                hotkey.Unbind(hwnd);
+                NativeInput.Occupied = true;
+                hotkey.Bind(hwnd, 'A', 'B');
+                Assert(hotkey.Name == "Ctrl+Alt+F8", "occupied key");
+                hotkey.Unbind(hwnd);
+                NativeInput.Occupied = false;
+                foreach (int code in new[] { TapKey.F12, 0xA3, 0x5B })
+                {
+                    hotkey.Bind(hwnd, code, TapKey.F15);
+                    Assert(hotkey.NeedsPolling && !hotkey.Pressed() && NativeInput.Key == 0, "poll selected key only");
+                    NativeInput.Held = code;
+                    Assert(hotkey.Pressed() && !hotkey.Pressed(), "repeated press");
+                    NativeInput.Held = 0;
+                    Assert(!hotkey.Pressed(), "release");
+                    hotkey.Unbind(hwnd);
+                    Assert(!hotkey.Available && !hotkey.NeedsPolling, "unbind");
+                }
+            });
             Check("no game, cancel waiting", t =>
             {
                 Game.Running=false;
@@ -143,17 +232,37 @@ namespace PawTap
             {
                 t.Start();
                 Until(() => Keyboard.Down==1, "F15");
-                t.Key=24;
+                t.Key=TapKey.F24;
                 Until(() => Keyboard.Down==2, "F24");
                 t.Pause();
                 Assert(t.State==TapStatus.Paused && t.Total==2 && !t.Enabled, "pause");
-                Assert(String.Join(",",Keyboard.Events)=="15,-15,24,-24", "unpaired switch");
+                Assert(String.Join(",",Keyboard.Events)=="126,-126,135,-135", "unpaired switch");
                 Thread.Sleep(260);
                 Assert(Keyboard.Attempts==4, "activity after pause");
                 t.Start();
                 Until(() => t.Total>=3, "resume");
                 t.Pause();
                 Assert(t.Total==Keyboard.Up, "resume count");
+            });
+            Check("editing holds input, switching among new keys releases the previous one", t =>
+            {
+                t.Rate = 10;
+                t.Editing = true;
+                t.Start();
+                Until(() => t.State == TapStatus.Running, "start editing");
+                Thread.Sleep(150);
+                Assert(Keyboard.Attempts == 0, "input during key selection");
+                int[] keys = { TapKey.F1, TapKey.F8, TapKey.F9, TapKey.F12, 'A', '0', 0x20, 0x27, 0xBA, 0xA3, TapKey.NumEnter };
+                t.Key = keys[0];
+                t.Editing = false;
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    Until(() => Keyboard.Down >= i+1, "new key press");
+                    Assert(Keyboard.Events[i*2] == keys[i], "wrong key");
+                    if (i+1 < keys.Length) t.Key = keys[i+1];
+                }
+                t.Pause();
+                Assert(Keyboard.Up == keys.Length, "release after last key");
             });
             Check("busy modifier suppresses taps and recovers", t =>
             {
@@ -213,11 +322,11 @@ namespace PawTap
                 t.Start();
                 Assert(!t.Enabled && t.State==TapStatus.ReleaseFailed && Keyboard.Down==1 && t.Total==0, "released too soon");
                 Keyboard.DenyUp=0;
-                t.Key=13;
+                t.Key=TapKey.F1 + 12;
                 t.Start();
                 Until(() => t.Total==1, "recovered");
                 t.Pause();
-                Assert(String.Join(",",Keyboard.Events)=="15,-15,13,-13", "recovery key");
+                Assert(String.Join(",",Keyboard.Events)=="126,-126,124,-124", "recovery key");
             });
             Check("unexpected game error", t =>
             {

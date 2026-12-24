@@ -44,17 +44,27 @@ namespace PawTap
         static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll")]
         static extern uint MapVirtualKey(uint code, uint kind);
+        [DllImport("user32.dll")]
+        static extern IntPtr GetMessageExtraInfo();
+        [DllImport("user32.dll")]
+        public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+        [DllImport("user32.dll")]
+        public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 
         static readonly int InputSize = Marshal.SizeOf(typeof(Input));
+        const int PawTapTag = 0x50544150;
+        public static bool IsOwnKey { get { return GetMessageExtraInfo() == new IntPtr(PawTapTag); } }
 
         public static bool SendKey(int key, bool up)
         {
-            if (key < 13 || key > 24) return false;
+            TapKey selected = TapKey.Find(key);
+            if (selected == null) return false;
             Input input = new Input();
             input.type = 1;    // INPUT_KEYBOARD
-            input.data.key.vk = (ushort)(0x70 + key - 1);
+            input.data.key.vk = (ushort)selected.Vk;
             input.data.key.scan = (ushort)MapVirtualKey(input.data.key.vk, 0);
-            input.data.key.flags = up ? 2U : 0U;  // KEYEVENTF_KEYUP
+            input.data.key.flags = (selected.Extended ? 1U : 0U) | (up ? 2U : 0U);
+            input.data.key.extra = new UIntPtr(PawTapTag);
             return SendInput(1, ref input, InputSize) == 1;
         }
 
@@ -79,7 +89,8 @@ namespace PawTap
         public static bool Send(int key, bool up) { return NativeInput.SendKey(key, up); }
         public static bool Busy(int key)
         {
-            return NativeInput.ModifierDown() || NativeInput.Down(0x6F + key);
+            TapKey selected = TapKey.Find(key);
+            return NativeInput.ModifierDown() || (selected != null && NativeInput.Down(selected.Vk));
         }
     }
 
@@ -136,7 +147,8 @@ namespace PawTap
         long total;
         volatile TapStatus state = TapStatus.Paused;
         volatile int pendingRelease;
-        public volatile int Key = 15;
+        public volatile int Key = TapKey.F15;
+        public volatile bool Editing;
         public volatile int Rate = 5;
         public long Total { get { return Interlocked.Read(ref total); } }
         public TapStatus State { get { return state; } }
@@ -200,7 +212,7 @@ namespace PawTap
                         double start = clock.Elapsed.TotalMilliseconds;
                         if (start - next > 20) next = start;
                         next += period;
-                        if (Keyboard.Busy(key))
+                        if (Editing || Keyboard.Busy(key))
                         {
                             if (stop.WaitOne(60)) return;
                             next = clock.Elapsed.TotalMilliseconds;

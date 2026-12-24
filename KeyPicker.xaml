@@ -1,0 +1,102 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="按键设置 · 猫爪连点" Width="654" Height="575" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="#FAFAF8" Foreground="#222B40"
+        FontFamily="Microsoft YaHei UI, Microsoft YaHei" FontSize="13" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style x:Key="Choice" TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#222B40"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border Name="Plate" Background="{TemplateBinding Background}" CornerRadius="7"
+                    BorderBrush="#DADDE3" BorderThickness="1">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Plate" Property="Background" Value="#FFF2CD"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Plate" Property="Background" Value="#FFCF6A"/>
+                <Setter TargetName="Plate" Property="BorderBrush" Value="#DA9A26"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Plate" Property="BorderBrush" Value="#222B40"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="MinWidth" Value="84"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="#222B40"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Name="Plate" Background="{TemplateBinding Background}" CornerRadius="8"
+                    BorderBrush="#DADDE3" BorderThickness="1" Padding="12,0">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Plate" Property="BorderBrush" Value="#DA9A26"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Plate" Property="Background" Value="#F7B939"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Plate" Property="Opacity" Value=".45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="18,16,18,14">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="64"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <UniformGrid Columns="3">
+      <RadioButton Name="Simulated" Style="{StaticResource Choice}" GroupName="Target" Margin="0,0,6,0">
+        <StackPanel>
+          <TextBlock Text="模拟按键" HorizontalAlignment="Center"/>
+          <TextBlock Name="SimulatedName" FontSize="17" HorizontalAlignment="Center" FontWeight="Bold"/>
+        </StackPanel>
+      </RadioButton>
+      <RadioButton Name="KeyboardToggle" Style="{StaticResource Choice}" GroupName="Target" Margin="3,0">
+        <StackPanel>
+          <TextBlock Text="键盘启停" HorizontalAlignment="Center"/>
+          <TextBlock Name="KeyboardName" FontSize="17" HorizontalAlignment="Center" FontWeight="Bold"/>
+        </StackPanel>
+      </RadioButton>
+      <RadioButton Name="MouseToggle" Style="{StaticResource Choice}" GroupName="Target" Margin="6,0,0,0">
+        <StackPanel>
+          <TextBlock Text="鼠标启停" HorizontalAlignment="Center"/>
+          <TextBlock Name="MouseName" FontSize="17" HorizontalAlignment="Center" FontWeight="Bold"/>
+        </StackPanel>
+      </RadioButton>
+    </UniformGrid>
+    <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Visible" Name="Scroll">
+      <StackPanel Name="Groups"/>
+    </ScrollViewer>
+    <TextBlock Grid.Row="2" Name="Hint" Margin="0,10,0,12" Foreground="#86530D" TextWrapping="Wrap" MinHeight="36"/>
+    <Grid Grid.Row="3">
+      <Button Name="Defaults" HorizontalAlignment="Left" Content="恢复默认按键"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="取消" IsCancel="True" Margin="0,0,10,0"/>
+        <Button Name="Apply" Content="应用" Background="#FFCA58" FontWeight="Bold" IsDefault="True"/>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

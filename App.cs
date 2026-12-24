@@ -17,66 +17,14 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("猫爪连点")]
 [assembly: AssemblyProduct("PawTap")]
 [assembly: AssemblyDescription("用于 Bongo Cat 的键盘连点与鼠标定点点击工具")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace PawTap
 {
-    internal sealed class Settings
-    {
-        public int Key = 15, Rate = 5;
-        public static readonly int[] Intervals = { 100, 200, 500, 1000, 2000, 3000, 5000,
-            10000, 15000, 30000, 60000, 120000, 300000, 600000 };
-        public int MouseIntervalMs = 2000;
-        public bool AutoStart = true;
-        readonly string file = Path.Combine(Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData), "PawTap", "options.ini");
-
-        public void Read()
-        {
-            try
-            {
-                if (!File.Exists(file)) return;
-                foreach (string line in File.ReadAllLines(file))
-                {
-                    string[] parts = line.Split('=');
-                    if (parts.Length != 2) continue;
-                    int n;
-                    bool b;
-                    if (parts[0] == "Key" && int.TryParse(parts[1], out n) && n >= 13 && n <= 24) Key = n;
-                    if (parts[0] == "Rate" && int.TryParse(parts[1], out n) && n >= 1 && n <= 10) Rate = n;
-                    if (parts[0] == "AutoStart" && bool.TryParse(parts[1], out b)) AutoStart = b;
-                    if (parts[0] == "MouseIntervalMs" && int.TryParse(parts[1], out n)
-                        && Array.IndexOf(Intervals, n) >= 0) MouseIntervalMs = n;
-                }
-            }
-            catch (IOException) {}
-            catch (UnauthorizedAccessException) {}
-        }
-
-        public bool Save()
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(file));
-                File.WriteAllLines(file, new string[] {
-                    "Key=" + Key, "Rate=" + Rate, "AutoStart=" + AutoStart,
-                    "MouseIntervalMs=" + MouseIntervalMs
-                });
-                return true;
-            }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
-        }
-    }
-
     internal sealed class Controller
     {
-        const int HotkeyId = 876, MouseHotkeyId = 877;
         const string WindowTitle = "猫爪连点 · Bongo Cat";
         const string DefaultNotice = "前台窗口也会收到按键，请避开常用快捷键。";
-        const uint NoRepeat = 0x4000;
-        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
-        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
         [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
         [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int mode);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -88,18 +36,19 @@ namespace PawTap
         readonly Tapper tap;
         readonly MouseTapper mouse;
         readonly ComboBox interval;
-        bool mouseHotkey;
+        readonly Shortcut keyboardHotkey = new Shortcut(876, TapKey.F8);
+        readonly Shortcut mouseHotkey = new Shortcut(877, TapKey.F9);
+        readonly DispatcherTimer shortcutTimer = new DispatcherTimer();
         long lastMouseTotal = -1;
         int lastSecond = -1;
         MouseState? lastMouseState;
         readonly Settings prefs = new Settings();
         readonly DispatcherTimer timer = new DispatcherTimer();
-        readonly ComboBox keys;
         readonly CheckBox auto;
         readonly TextBlock count;
         IntPtr hwnd;
         HwndSource source;
-        bool hasHotkey, sessionRegistered, saveError, disposed;
+        bool sessionRegistered, saveError, disposed;
         long lastCount = -1;
         TapStatus? lastState;
 
@@ -126,7 +75,6 @@ namespace PawTap
             mouse = clicker;
             prefs.Read();
             view = CreateView();
-            keys = Part<ComboBox>("KeyList");
             auto = Part<CheckBox>("AutoStart");
             count = Part<TextBlock>("Count");
             interval = Part<ComboBox>("MouseInterval");
@@ -137,11 +85,10 @@ namespace PawTap
                 interval.Items.Add(text + " / 次");
             }
             interval.SelectedIndex = Array.IndexOf(Settings.Intervals, prefs.MouseIntervalMs);
-            for (int k = 13; k <= 24; k++) keys.Items.Add("F" + k);
-            keys.SelectedIndex = prefs.Key - 13;
             auto.IsChecked = prefs.AutoStart;
             Apply(false);
-            keys.SelectionChanged += delegate { if (keys.SelectedIndex >= 0) Apply(true); };
+            Part<Button>("ChooseKey").Click += delegate { EditKeys(false); };
+            Part<Button>("Shortcuts").Click += delegate { EditKeys(true); };
             interval.SelectionChanged += delegate { if (interval.SelectedIndex >= 0) Apply(true); };
             Part<Button>("MouseToggle").Click += delegate { ToggleMouse(); };
             auto.Click += delegate { Apply(true); };
@@ -156,7 +103,7 @@ namespace PawTap
             };
             view.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.Key == Key.Escape && !keys.IsDropDownOpen && !interval.IsDropDownOpen && (tap.Enabled || mouse.Enabled))
+                if (e.Key == Key.Escape && !interval.IsDropDownOpen && (tap.Enabled || mouse.Enabled))
                 {
                     mouse.Pause(); tap.Pause(); Refresh(); e.Handled = true;
                 }
@@ -164,13 +111,20 @@ namespace PawTap
             view.SourceInitialized += OnReady;
             view.Loaded += delegate
             {
-                if (prefs.AutoStart) tap.Start();
+                if (prefs.AutoStart && Array.IndexOf(Environment.GetCommandLineArgs(), "--paused") < 0)
+                    tap.Start();
                 Refresh();
                 timer.Start();
             };
             view.Closing += delegate { Cleanup(); };
             timer.Interval = TimeSpan.FromMilliseconds(85);
             timer.Tick += delegate { Refresh(); };
+            shortcutTimer.Interval = TimeSpan.FromMilliseconds(12);
+            shortcutTimer.Tick += delegate
+            {
+                if (keyboardHotkey.Pressed()) Toggle();
+                if (mouseHotkey.Pressed()) ToggleMouse();
+            };
         }
 
         void OnReady(object sender, EventArgs e)
@@ -178,33 +132,70 @@ namespace PawTap
             hwnd = new WindowInteropHelper(view).Handle;
             source = HwndSource.FromHwnd(hwnd);
             source.AddHook(Messages);
+            ComponentDispatcher.ThreadFilterMessage += FilterOwnKeys;
             sessionRegistered = WTSRegisterSessionNotification(hwnd, 0);
-            mouseHotkey = RegisterHotKey(hwnd, MouseHotkeyId, NoRepeat, 0x78);
-            if (!mouseHotkey) Part<Border>("MouseBadge").Visibility = Visibility.Collapsed;
-            Part<Button>("MouseToggle").ToolTip = mouseHotkey ?
-                "点按钮或按 F9 后开始 3 秒倒计时，倒计时结束时直接点击指针下方。" :
-                "F9 已被占用。点击后请在 3 秒内移到目标位置。";
-            hasHotkey = RegisterHotKey(hwnd, HotkeyId, NoRepeat, 0x77);
-            if (!hasHotkey)
+            BindShortcuts();
+        }
+
+        // Keep our own Esc, space, arrows, etc. out of WPF's keyboard navigation.
+        static void FilterOwnKeys(ref MSG message, ref bool handled)
+        {
+            if (message.message >= 0x0100 && message.message <= 0x0109 && NativeInput.IsOwnKey)
+                handled = true;
+        }
+
+        void UnbindShortcuts()
+        {
+            shortcutTimer.Stop();
+            keyboardHotkey.Unbind(hwnd);
+            mouseHotkey.Unbind(hwnd);
+        }
+
+        void BindShortcuts()
+        {
+            keyboardHotkey.Bind(hwnd, prefs.KeyboardHotkey, prefs.Key);
+            mouseHotkey.Bind(hwnd, prefs.MouseHotkey, prefs.Key);
+            if (keyboardHotkey.NeedsPolling || mouseHotkey.NeedsPolling) shortcutTimer.Start();
+            Part<TextBlock>("Hotkey").Text = keyboardHotkey.Name;
+            Part<TextBlock>("MouseHotkey").Text = mouseHotkey.Name;
+            Part<Border>("Badge").Visibility = keyboardHotkey.Available ? Visibility.Visible : Visibility.Collapsed;
+            Part<Border>("MouseBadge").Visibility = mouseHotkey.Available ? Visibility.Visible : Visibility.Collapsed;
+            Part<Button>("MouseToggle").ToolTip = mouseHotkey.Available ?
+                "点按钮或按 " + mouseHotkey.Name + " 后开始 3 秒倒计时，倒计时结束时直接点击指针下方。" :
+                "快捷键不可用。点击后请在 3 秒内移到目标位置。";
+            Part<Button>("Toggle").ToolTip = keyboardHotkey.Available ?
+                "全局快捷键 " + keyboardHotkey.Name + "，最小化后也可用" :
+                "全局快捷键不可用，请点击按钮";
+            lastState = null;
+            lastMouseState = null;
+        }
+
+        void EditKeys(bool shortcuts)
+        {
+            tap.Editing = true;
+            if (mouse.Enabled) mouse.Pause();
+            UnbindShortcuts();
+            try
             {
-                hasHotkey = RegisterHotKey(hwnd, HotkeyId, NoRepeat | 3, 0x77);
-                if (hasHotkey) Part<TextBlock>("Hotkey").Text = "Ctrl + Alt + F8";
-                else Part<Border>("Badge").Visibility = Visibility.Collapsed;
+                if (new KeyPicker(view, prefs).Edit(prefs, shortcuts)) Apply(true);
             }
-            Part<Button>("Toggle").ToolTip = hasHotkey ?
-                "全局快捷键 " + Part<TextBlock>("Hotkey").Text + "，最小化后也可用" :
-                "全局快捷键已被占用，请点击按钮";
+            finally
+            {
+                if (!disposed) BindShortcuts();
+                tap.Editing = false;
+                Refresh();
+            }
         }
 
         IntPtr Messages(IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled)
         {
             if (disposed) return IntPtr.Zero;
-            if (message == 0x0312 && w.ToInt32() == HotkeyId)
+            if (message == 0x0312 && keyboardHotkey.Matches(w))
             {
                 handled = true;
                 Toggle();
             }
-            if (message == 0x0312 && w.ToInt32() == MouseHotkeyId)
+            if (message == 0x0312 && mouseHotkey.Matches(w))
             {
                 handled = true;
                 ToggleMouse();
@@ -235,13 +226,13 @@ namespace PawTap
 
         void Apply(bool save)
         {
-            prefs.Key = keys.SelectedIndex + 13;
             prefs.AutoStart = auto.IsChecked == true;
             prefs.MouseIntervalMs = Settings.Intervals[interval.SelectedIndex];
             mouse.IntervalMs = prefs.MouseIntervalMs;
             tap.Key = prefs.Key;
             tap.Rate = prefs.Rate;
-            Part<TextBlock>("KeyArt").Text = "F" + prefs.Key;
+            Part<TextBlock>("KeyArt").Text = TapKey.Find(prefs.Key).Name;
+            Part<TextBlock>("KeyName").Text = TapKey.Find(prefs.Key).Name;
             Part<TextBlock>("Rate").Text = prefs.Rate.ToString();
             Part<Button>("Less").IsEnabled = prefs.Rate > 1;
             Part<Button>("More").IsEnabled = prefs.Rate < 10;
@@ -279,8 +270,8 @@ namespace PawTap
             lastMouseState = state;
             lastSecond = seconds;
             string action = "3 秒后开始";
-            string hint = mouseHotkey ? "按 F9 后 3 秒内移到目标，开始后移动鼠标即停。" :
-                "F9 已占用。点按钮后 3 秒内移到目标，开始后移动即停。";
+            string hint = mouseHotkey.Available ? "按 " + mouseHotkey.Name + " 后 3 秒内移到目标，开始后移动鼠标即停。" :
+                "快捷键不可用。点按钮后 3 秒内移到目标，开始后移动即停。";
             string color = "#606C80";
             switch (state)
             {
@@ -296,11 +287,11 @@ namespace PawTap
                     break;
                 case MouseState.Running:
                     action = "停止点击";
-                    hint = "正在定点点击，移动鼠标" + (mouseHotkey ? "或按 F9" : "") + "即可停止。";
+                    hint = "正在定点点击，移动鼠标" + (mouseHotkey.Available ? "或按 " + mouseHotkey.Name : "") + "即可停止。";
                     color = "#147151";
                     break;
                 case MouseState.Moved:
-                    hint = mouseHotkey ? "鼠标已移动，点击已停。移到新位置按 F9 可重新开始。" :
+                    hint = mouseHotkey.Available ? "鼠标已移动，点击已停。移到新位置按 " + mouseHotkey.Name + " 可重新开始。" :
                         "鼠标已移动，点击已停。请重新定位。";
                     break;
                 case MouseState.ReleaseFailed:
@@ -334,7 +325,7 @@ namespace PawTap
             string status = "键盘已暂停", color = "#CED7EA";
             string notice = DefaultNotice;
             if (saveError) notice = "设置无法保存。当前调整仅在本次运行中有效。";
-            if (!hasHotkey) notice = "快捷键已被占用，请点击按钮控制连点。";
+            if (!keyboardHotkey.Available) notice = "快捷键不可用，请点击按钮控制连点。";
             switch (state)
             {
                 case TapStatus.Running:
@@ -377,8 +368,8 @@ namespace PawTap
             timer.Stop();
             mouse.Pause();
             tap.Pause();
-            if (mouseHotkey) UnregisterHotKey(hwnd, MouseHotkeyId);
-            if (hasHotkey) UnregisterHotKey(hwnd, HotkeyId);
+            UnbindShortcuts();
+            ComponentDispatcher.ThreadFilterMessage -= FilterOwnKeys;
             if (sessionRegistered) WTSUnRegisterSessionNotification(hwnd);
             if (source != null && !source.IsDisposed) source.RemoveHook(Messages);
         }
